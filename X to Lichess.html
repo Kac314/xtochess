@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>X to Lichess — Minimalist Board Extractor</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter & JetBrains Mono Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Minimalist scrollbar & crisp rendering */
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    }
+    .board-square {
+      transition: background-color 0.08s ease;
+    }
+    .board-square:hover {
+      filter: brightness(1.1);
+    }
+    .piece-palette-btn.active {
+      outline: 2px solid #10b981;
+      outline-offset: -2px;
+      background-color: rgba(16, 185, 129, 0.15);
+    }
+    /* Hide scrollbar on compact strips */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Toast Notification Banner (No alert()) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm rounded-lg border border-zinc-700 bg-zinc-900/95 px-4 py-3 text-sm text-zinc-100 shadow-2xl backdrop-blur transition-opacity duration-200">
+    <div class="flex items-center gap-2.5">
+      <span id="toastDot" class="h-2 w-2 rounded-full bg-emerald-400"></span>
+      <span id="toastMessage">Action completed</span>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="border-b border-zinc-800/80 bg-zinc-950/80 backdrop-blur sticky top-0 z-30">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-3">
+        <!-- Minimal SVG Chess Knight Mark -->
+        <div class="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-emerald-400">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 20H5v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2Z"/>
+            <path d="M16 16v-3a5 5 0 0 0-3-4.5L14 5l-3 1.5L9 4l-1.5 3.5L6 10l2 1-1 5"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm font-semibold tracking-tight text-zinc-100">X to Lichess</h1>
+          <p class="text-[11px] text-zinc-500">Zero-backend FEN extractor &amp; analyzer</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnSample" type="button" class="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-white transition">
+          Try sample position
+        </button>
+        <button id="btnHostingModal" type="button" class="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-400 hover:border-zinc-700 hover:text-zinc-100 transition">
+          Free Hosting Setup
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 space-y-6">
+
+    <!-- Step 1: Dual Input Panel -->
+    <section class="rounded-xl border border-zinc-800/90 bg-zinc-950 p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div class="relative flex-1">
+          <input
+            id="xUrlInput"
+            type="url"
+            placeholder="Paste x.com or twitter.com post URL..."
+            class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-1 focus:ring-emerald-500/40 font-mono"
+          />
+        </div>
+        <button
+          id="btnFetchUrl"
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-white active:scale-[0.99] transition whitespace-nowrap"
+        >
+          <span>Fetch &amp; Analyze</span>
+        </button>
+      </div>
+
+      <!-- Compact CORS & Dual Workflow Note -->
+      <p class="text-[12px] leading-relaxed text-zinc-400">
+        <span class="font-medium text-zinc-300">Dual workflow for $0 static hosting:</span>
+        Because X/Twitter blocks browser CORS scraping on static hosts (GitHub/Cloudflare Pages), direct link lookup uses a public oEmbed/preview fallback. For the fastest reliable extraction, <span class="text-emerald-400 font-medium">copy the chessboard image and press Ctrl+V (or Cmd+V)</span> directly below.
+      </p>
+
+      <!-- Drag & Drop / Paste Zone + Preview -->
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-12">
+        <div
+          id="dropZone"
+          tabindex="0"
+          class="md:col-span-8 flex flex-col items-center justify-center rounded-lg border border-dashed border-zinc-700 bg-zinc-900/40 px-4 py-6 text-center cursor-pointer hover:border-emerald-500/60 hover:bg-zinc-900/70 focus:outline-none focus:border-emerald-500 transition"
+        >
+          <input id="fileInput" type="file" accept="image/*" class="hidden" />
+          <svg class="mb-2 h-6 w-6 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <path d="m21 15-5-5L5 21"/>
+          </svg>
+          <p class="text-sm font-medium text-zinc-200">
+            Drop chessboard screenshot, click to upload, or press <kbd class="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">Ctrl+V</kbd>
+          </p>
+          <p id="statusText" class="mt-1 text-xs text-zinc-500">
+            Ready — no image loaded yet.
+          </p>
+        </div>
+
+        <!-- Source Image Thumbnail Preview -->
+        <div class="md:col-span-4 flex flex-col justify-between rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Source Image</span>
+            <button id="btnReanalyze" type="button" disabled class="text-[11px] font-medium text-emerald-400 hover:text-emerald-300 disabled:text-zinc-600 disabled:cursor-not-allowed">
+              Extract FEN ↻
+            </button>
+          </div>
+          <div id="imagePreviewWrap" class="flex h-28 items-center justify-center overflow-hidden rounded border border-zinc-800/80 bg-zinc-950">
+            <span class="text-xs text-zinc-600">Preview appears here</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Gemini Flash API Key Settings -->
+      <details id="apiKeyDetails" class="group rounded-lg border border-zinc-800/80 bg-zinc-900/30">
+        <summary class="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-zinc-300 hover:text-white">
+          <span class="flex items-center gap-2">
+            <span id="apiKeyIndicator" class="h-1.5 w-1.5 rounded-full bg-zinc-600"></span>
+            Vision API Key (Optional — Free Gemini Flash, stored locally in browser)
+          </span>
+          <span class="text-zinc-500 group-open:rotate-180 transition-transform">▾</span>
+        </summary>
+        <div class="border-t border-zinc-800/80 px-3.5 py-3 space-y-2.5">
+          <p class="text-[12px] text-zinc-400">
+            Static hosting can't run a Python CNN locally. Paste a free <strong class="text-zinc-200">Gemini API key</strong> (from Google AI Studio) to extract FEN directly from your browser via <code class="font-mono text-[11px] text-emerald-400">gemini-2.5-flash</code>. Your key never leaves your browser except to call Google's API.
+          </p>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="geminiKeyInput"
+              type="password"
+              placeholder="AIzaSy..."
+              class="flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-emerald-500 focus:outline-none"
+            />
+            <button id="btnSaveKey" type="button" class="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition">
+              Save Key
+            </button>
+            <button id="btnClearKey" type="button" class="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition">
+              Clear
+            </button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- Step 2: Interactive Board Verification & Lichess Integration -->
+    <section class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+
+      <!-- Left Column: Crisp 2D SVG Board & Quick Editor -->
+      <div class="lg:col-span-6 space-y-3">
+        <div class="rounded-xl border border-zinc-800/90 bg-zinc-950 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Verify &amp; Edit Position</h2>
+            <div class="flex items-center gap-1.5">
+              <!-- Turn toggle -->
+              <button id="btnTurnToggle" type="button" class="rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-zinc-500 transition">
+                Turn: <span id="turnLabel" class="font-semibold text-white">White</span>
+              </button>
+              <!-- Flip board -->
+              <button id="btnFlipBoard" type="button" class="rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-zinc-500 transition">
+                Flip
+              </button>
+              <!-- Clear board -->
+              <button id="btnClearBoard" type="button" class="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 hover:border-red-500/40 hover:text-red-300 transition">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <!-- Responsive SVG Chessboard Container -->
+          <div class="mx-auto w-full max-w-[460px] aspect-square overflow-hidden rounded-lg border border-zinc-800 shadow-lg">
+            <svg id="chessBoardSvg" viewBox="0 0 800 800" class="w-full h-full select-none cursor-pointer" role="img" aria-label="Interactive chessboard"></svg>
+          </div>
+
+          <!-- Compact Piece Palette for Fast Manual Fixes -->
+          <div class="space-y-1.5 pt-1">
+            <div class="flex items-center justify-between text-[11px] text-zinc-500">
+              <span>Quick edit: select a piece, then click any square</span>
+              <span id="activeToolLabel" class="font-mono text-emerald-400">Erase / Toggle</span>
+            </div>
+            <div id="piecePalette" class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Bi-Directional FEN Input -->
+          <div class="space-y-1.5 pt-1">
+            <label for="fenInput" class="block text-[11px] font-medium uppercase tracking-wider text-zinc-500">FEN String (Editable)</label>
+            <div class="flex gap-2">
+              <input
+                id="fenInput"
+                type="text"
+                spellcheck="false"
+                class="flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+              />
+              <button id="btnCopyFen" type="button" class="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition whitespace-nowrap">
+                Copy FEN
+              </button>
+            </div>
+            <p id="fenError" class="hidden text-[11px] text-red-400 font-mono">Invalid FEN syntax</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Lichess Analysis Integration -->
+      <div class="lg:col-span-6 space-y-3">
+        <div class="rounded-xl border border-zinc-800/90 bg-zinc-950 p-4 flex flex-col h-full space-y-4">
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Lichess Analysis</h2>
+            <span class="text-[11px] text-zinc-500">Live embed &amp; direct links</span>
+          </div>
+
+          <!-- Primary Lichess Actions -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <a
+              id="btnOpenLichess"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 transition"
+            >
+              <span>Open in Lichess Analysis</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+            <a
+              id="btnOpenEditor"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-200 hover:border-zinc-500 hover:bg-zinc-800 transition"
+            >
+              <span>Open Board Editor</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+
+          <!-- Embedded Lichess Analysis / Board Preview -->
+          <div class="flex-1 min-h-[380px] rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden flex flex-col">
+            <div class="flex items-center justify-between border-b border-zinc-800 px-3 py-2 text-[11px] text-zinc-400">
+              <span>Embedded Lichess Preview</span>
+              <button id="btnReloadEmbed" type="button" class="text-emerald-400 hover:text-emerald-300">
+                Refresh embed
+              </button>
+            </div>
+            <iframe
+              id="lichessIframe"
+              title="Lichess Board Preview"
+              class="w-full flex-1 bg-zinc-950"
+              frameborder="0"
+              allowtransparency="true"
+              loading="lazy"
+            ></iframe>
+          </div>
+
+          <p class="text-[11px] text-zinc-500 leading-relaxed">
+            Tip: Lichess embeds show the verified position cleanly. Click <strong class="text-zinc-300">Open in Lichess Analysis</strong> for Stockfish evaluation, opening explorer, and legal move lines.
+          </p>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Minimal Footer -->
+  <footer class="border-t border-zinc-900 py-4 text-center text-[11px] text-zinc-600">
+    X to Lichess — single-file static app. Zero tracking, zero backend required.
+  </footer>
+
+  <!-- Free Hosting Setup Modal -->
+  <div id="hostingModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-zinc-100">Free Hosting Setup ($0/month)</h3>
+        <button id="btnCloseModal" type="button" class="rounded-md p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200">
+          ✕
+        </button>
+      </div>
+      <ul class="space-y-3 text-xs text-zinc-300 leading-relaxed list-disc pl-4">
+        <li>
+          <strong class="text-white">Single-file deploy:</strong> Save this entire page as <code class="rounded bg-zinc-900 px-1 py-0.5 font-mono text-emerald-400">index.html</code> — no build step, npm, or backend server needed.
+        </li>
+        <li>
+          <strong class="text-white">GitHub Pages:</strong> Create a public repo, upload <code class="font-mono text-zinc-200">index.html</code>, then go to <em>Settings → Pages → Deploy from branch (main)</em>.
+        </li>
+        <li>
+          <strong class="text-white">Cloudflare Pages:</strong> In your Cloudflare dashboard, choose <em>Workers &amp; Pages → Create → Upload assets</em>, drag in the folder with <code class="font-mono text-zinc-200">index.html</code>, and you're live globally.
+        </li>
+      </ul>
+      <div class="flex justify-end pt-1">
+        <button id="btnCloseModalBottom" type="button" class="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white">
+          Got it
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // X to Lichess — Client-Side State & Core Logic
+    // =========================================================================
+
+    const STORAGE_KEY_GEMINI = 'x_to_lichess_gemini_key';
+
+    // Default starting position
+    const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    // Classic tactical sample position (Smothered mate / tactical puzzle theme)
+    const SAMPLE_FEN = 'r1bq1rk1/pp3ppp/2n1pn2/3p4/1bPP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 4 8';
+
+    // Clean Unicode chess glyphs for crisp SVG rendering
+    const PIECE_UNICODE = {
+      K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
+      k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
+    };
+
+    const PALETTE_ITEMS = [
+      { id: 'ERASE', label: 'Erase', glyph: '✕' },
+      { id: 'K', label: 'White King', glyph: '♔' },
+      { id: 'Q', label: 'White Queen', glyph: '♕' },
+      { id: 'R', label: 'White Rook', glyph: '♖' },
+      { id: 'B', label: 'White Bishop', glyph: '♗' },
+      { id: 'N', label: 'White Knight', glyph: '♘' },
+      { id: 'P', label: 'White Pawn', glyph: '♙' },
+      { id: 'k', label: 'Black King', glyph: '♚' },
+      { id: 'q', label: 'Black Queen', glyph: '♛' },
+      { id: 'r', label: 'Black Rook', glyph: '♜' },
+      { id: 'b', label: 'Black Bishop', glyph: '♝' },
+      { id: 'n', label: 'Black Knight', glyph: '♞' },
+      { id: 'p', label: 'Black Pawn', glyph: '♟' },
+    ];
+
+    let state = {
+      board: parseFenPlacement(START_FEN), // 8x8 array: board[row][col]
+      turn: 'w',
+      castling: 'KQkq',
+      ep: '-',
+      halfmove: '0',
+      fullmove: '1',
+      flipped: false,
+      selectedTool: 'ERASE',
+      currentImageBase64: null,
+      currentImageMime: 'image/png',
+    };
+
+    // DOM References
+    const el = {
+      toast: document.getElementById('toast'),
+      toastDot: document.getElementById('toastDot'),
+      toastMessage: document.getElementById('toastMessage'),
+      xUrlInput: document.getElementById('xUrlInput'),
+      btnFetchUrl: document.getElementById('btnFetchUrl'),
+      dropZone: document.getElementById('dropZone'),
+      fileInput: document.getElementById('fileInput'),
+      statusText: document.getElementById('statusText'),
+      imagePreviewWrap: document.getElementById('imagePreviewWrap'),
+      btnReanalyze: document.getElementById('btnReanalyze'),
+      geminiKeyInput: document.getElementById('geminiKeyInput'),
+      btnSaveKey: document.getElementById('btnSaveKey'),
+      btnClearKey: document.getElementById('btnClearKey'),
+      apiKeyIndicator: document.getElementById('apiKeyIndicator'),
+      apiKeyDetails: document.getElementById('apiKeyDetails'),
+      chessBoardSvg: document.getElementById('chessBoardSvg'),
+      piecePalette: document.getElementById('piecePalette'),
+      activeToolLabel: document.getElementById('activeToolLabel'),
+      btnTurnToggle: document.getElementById('btnTurnToggle'),
+      turnLabel: document.getElementById('turnLabel'),
+      btnFlipBoard: document.getElementById('btnFlipBoard'),
+      btnClearBoard: document.getElementById('btnClearBoard'),
+      fenInput: document.getElementById('fenInput'),
+      fenError: document.getElementById('fenError'),
+      btnCopyFen: document.getElementById('btnCopyFen'),
+      btnOpenLichess: document.getElementById('btnOpenLichess'),
+      btnOpenEditor: document.getElementById('btnOpenEditor'),
+      lichessIframe: document.getElementById('lichessIframe'),
+      btnReloadEmbed: document.getElementById('btnReloadEmbed'),
+      btnSample: document.getElementById('btnSample'),
+      btnHostingModal: document.getElementById('btnHostingModal'),
+      hostingModal: document.getElementById('hostingModal'),
+      btnCloseModal: document.getElementById('btnCloseModal'),
+      btnCloseModalBottom: document.getElementById('btnCloseModalBottom'),
+    };
+
+    // =========================================================================
+    // Toast Notification (Replaces alert())
+    // =========================================================================
+    let toastTimer;
+    function showToast(message, isError = false) {
+      el.toastMessage.textContent = message;
+      el.toastDot.className = `h-2 w-2 rounded-full ${isError ? 'bg-red-400' : 'bg-emerald-400'}`;
+      el.toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.toast.classList.add('hidden');
+      }, 3200);
+    }
+
+    // =========================================================================
+    // FEN Parsing & Serialization
+    // =========================================================================
+    function parseFenPlacement(fen) {
+      const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      const placement = fen.trim().split(/\s+/)[0];
+      const rows = placement.split('/');
+      if (rows.length !== 8) throw new Error('FEN must have 8 ranks');
+
+      for (let r = 0; r < 8; r++) {
+        let c = 0;
+        for (const ch of rows[r]) {
+          if (ch >= '1' && ch <= '8') {
+            c += parseInt(ch, 10);
+          } else if (PIECE_UNICODE[ch]) {
+            if (c > 7) throw new Error('Invalid rank width');
+            board[r][c] = ch;
+            c++;
+          } else {
+            throw new Error('Invalid FEN character');
+          }
+        }
+        if (c !== 8) throw new Error('Rank does not equal 8 squares');
+      }
+      return board;
+    }
+
+    function buildFen() {
+      const rows = [];
+      for (let r = 0; r < 8; r++) {
+        let rowStr = '';
+        let empty = 0;
+        for (let c = 0; c < 8; c++) {
+          const piece = state.board[r][c];
+          if (!piece) {
+            empty++;
+          } else {
+            if (empty > 0) {
+              rowStr += empty;
+              empty = 0;
+            }
+            rowStr += piece;
+          }
+        }
+        if (empty > 0) rowStr += empty;
+        rows.push(rowStr);
+      }
+      return `${rows.join('/')} ${state.turn} ${state.castling || '-'} ${state.ep || '-'} ${state.halfmove || '0'} ${state.fullmove || '1'}`;
+    }
+
+    function applyFen(fenString, updateEmbed = true) {
+      try {
+        const parts = fenString.trim().split(/\s+/);
+        state.board = parseFenPlacement(fenString);
+        state.turn = parts[1] === 'b' ? 'b' : 'w';
+        state.castling = parts[2] || '-';
+        state.ep = parts[3] || '-';
+        state.halfmove = parts[4] || '0';
+        state.fullmove = parts[5] || '1';
+        el.fenError.classList.add('hidden');
+        syncUI(updateEmbed);
+        return true;
+      } catch (err) {
+        el.fenError.classList.remove('hidden');
+        el.fenError.textContent = err.message || 'Invalid FEN syntax';
+        return false;
+      }
+    }
+
+    // =========================================================================
+    // Rendering: SVG Chessboard & Piece Palette
+    // =========================================================================
+    function renderBoard() {
+      const svg = el.chessBoardSvg;
+      svg.innerHTML = '';
+      const ns = 'http://www.w3.org/2000/svg';
+
+      const lightColor = '#e4e4e7'; // crisp zinc-200
+      const darkColor = '#52525b';  // crisp zinc-600
+
+      for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+          const r = state.flipped ? 7 - vr : vr;
+          const c = state.flipped ? 7 - vc : vc;
+          const isLight = (r + c) % 2 === 0;
+
+          const rect = document.createElementNS(ns, 'rect');
+          rect.setAttribute('x', vc * 100);
+          rect.setAttribute('y', vr * 100);
+          rect.setAttribute('width', 100);
+          rect.setAttribute('height', 100);
+          rect.setAttribute('fill', isLight ? lightColor : darkColor);
+          rect.setAttribute('class', 'board-square');
+          rect.addEventListener('click', () => onSquareClick(r, c));
+          svg.appendChild(rect);
+
+          // Rank / File Coordinates
+          if (vc === 0) {
+            const rankText = document.createElementNS(ns, 'text');
+            rankText.setAttribute('x', vc * 100 + 8);
+            rankText.setAttribute('y', vr * 100 + 22);
+            rankText.setAttribute('font-size', '18');
+            rankText.setAttribute('font-weight', '600');
+            rankText.setAttribute('font-family', 'JetBrains Mono, monospace');
+            rankText.setAttribute('fill', isLight ? darkColor : lightColor);
+            rankText.setAttribute('pointer-events', 'none');
+            rankText.textContent = String(8 - r);
+            svg.appendChild(rankText);
+          }
+          if (vr === 7) {
+            const fileText = document.createElementNS(ns, 'text');
+            fileText.setAttribute('x', vc * 100 + 80);
+            fileText.setAttribute('y', vr * 100 + 92);
+            fileText.setAttribute('font-size', '18');
+            fileText.setAttribute('font-weight', '600');
+            fileText.setAttribute('font-family', 'JetBrains Mono, monospace');
+            fileText.setAttribute('fill', isLight ? darkColor : lightColor);
+            fileText.setAttribute('pointer-events', 'none');
+            fileText.textContent = String.fromCharCode(97 + c);
+            svg.appendChild(fileText);
+          }
+
+          // Piece Glyph
+          const piece = state.board[r][c];
+          if (piece) {
+            const text = document.createElementNS(ns, 'text');
+            text.setAttribute('x', vc * 100 + 50);
+            text.setAttribute('y', vr * 100 + 73);
+            text.setAttribute('text-anchor', 'middle');
+            text.setAttribute('font-size', '74');
+            text.setAttribute('pointer-events', 'none');
+            // High contrast fill + subtle outline for crispness on both light/dark squares
+            const isWhite = piece === piece.toUpperCase();
+            text.setAttribute('fill', isWhite ? '#ffffff' : '#09090b');
+            text.setAttribute('stroke', isWhite ? '#18181b' : '#fafafa');
+            text.setAttribute('stroke-width', isWhite ? '2.5' : '1');
+            text.textContent = PIECE_UNICODE[piece];
+            svg.appendChild(text);
+          }
+        }
+      }
+    }
+
+    function onSquareClick(r, c) {
+      if (state.selectedTool === 'ERASE') {
+        state.board[r][c] = null;
+      } else {
+        state.board[r][c] = state.selectedTool;
+      }
+      syncUI(true);
+    }
+
+    function renderPalette() {
+      el.piecePalette.innerHTML = '';
+      PALETTE_ITEMS.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.title = item.label;
+        btn.className = `piece-palette-btn flex h-9 min-w-[36px] items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-lg text-zinc-100 hover:bg-zinc-800 transition ${
+          state.selectedTool === item.id ? 'active' : ''
+        }`;
+        if (item.id === 'ERASE') {
+          btn.classList.add('text-xs', 'text-red-300');
+        }
+        btn.textContent = item.glyph;
+        btn.addEventListener('click', () => {
+          state.selectedTool = item.id;
+          el.activeToolLabel.textContent = item.label;
+          renderPalette();
+        });
+        el.piecePalette.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // Sync UI & Lichess URLs
+    // =========================================================================
+    function syncUI(updateEmbed = true) {
+      const fen = buildFen();
+      el.fenInput.value = fen;
+      el.turnLabel.textContent = state.turn === 'w' ? 'White' : 'Black';
+      renderBoard();
+
+      const lichessFen = fen.trim().replace(/\s+/g, '_');
+      el.btnOpenLichess.href = `https://lichess.org/analysis/${encodeURI(lichessFen)}`;
+      el.btnOpenEditor.href = `https://lichess.org/editor/${encodeURI(lichessFen)}`;
+
+      if (updateEmbed) {
+        updateLichessEmbed(fen);
+      }
+    }
+
+    function updateLichessEmbed(fen) {
+      // Lichess official embedded analysis preview using the current FEN
+      const placementOnly = fen.trim().split(/\s+/)[0];
+      const fenEncoded = encodeURIComponent(fen.trim().replace(/\s+/g, '_'));
+      el.lichessIframe.src = `https://lichess.org/embed/frame?fen=${fenEncoded}&theme=blue&pieceSet=cburnett&bg=dark`;
+    }
+
+    // =========================================================================
+    // Image Handling & Gemini Vision API Extraction
+    // =========================================================================
+    function handleImageFile(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        showToast('Please provide a valid image file.', true);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target.result;
+        state.currentImageMime = file.type;
+        state.currentImageBase64 = dataUrl.split(',')[1];
+
+        el.imagePreviewWrap.innerHTML = `<img src="${dataUrl}" alt="Uploaded chessboard" class="h-full w-full object-contain" />`;
+        el.btnReanalyze.disabled = false;
+        el.statusText.textContent = `Loaded: ${file.name || 'Pasted screenshot'}`;
+        showToast('Image loaded — extracting position...');
+        extractFenWithGemini();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function extractFenWithGemini() {
+      const apiKey = localStorage.getItem(STORAGE_KEY_GEMINI);
+      if (!apiKey) {
+        el.statusText.textContent = 'Image ready. Add a free Gemini API key below for automatic FEN extraction.';
+        el.apiKeyDetails.open = true;
+        showToast('Add a Gemini Flash API key to auto-read the board.', true);
+        return;
+      }
+      if (!state.currentImageBase64) {
+        showToast('Load or paste a chessboard screenshot first.', true);
+        return;
+      }
+
+      el.statusText.textContent = 'Analyzing chessboard via Gemini Flash...';
+      el.btnReanalyze.disabled = true;
+
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const prompt = `Look carefully at this chessboard image. Identify every piece on every square (ranks 8 down to 1, files a to h). Output ONLY the exact valid FEN string (piece placement, active color w or b, and - - 0 1 if unknown). Do not include any markdown, explanation, or backticks.`;
+
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: state.currentImageMime || 'image/png',
+                    data: state.currentImageBase64,
+                  },
+                },
+              ],
+            }],
+            generationConfig: { temperature: 0.1 },
+          }),
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData?.error?.message || `API HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        const rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        const cleanedFen = rawText.replace(/`/g, '').split('\n')[0].trim();
+
+        if (!cleanedFen || !applyFen(cleanedFen, true)) {
+          throw new Error(`Model returned invalid FEN: "${cleanedFen}"`);
+        }
+
+        el.statusText.textContent = 'FEN extracted successfully! Verify pieces below.';
+        showToast('Position extracted from image.');
+      } catch (err) {
+        console.error(err);
+        el.statusText.textContent = `Extraction error: ${err.message}`;
+        showToast(err.message || 'Failed to extract FEN.', true);
+      } finally {
+        el.btnReanalyze.disabled = false;
+      }
+    }
+
+    // =========================================================================
+    // X / Twitter URL Lookup (with graceful CORS fallback)
+    // =========================================================================
+    async function fetchFromXUrl() {
+      const url = el.xUrlInput.value.trim();
+      if (!url) {
+        showToast('Paste an x.com or twitter.com post URL first.', true);
+        return;
+      }
+      if (!/^https?:\/\/(www\.)?(x\.com|twitter\.com)\//i.test(url)) {
+        showToast('Please enter a valid x.com or twitter.com URL.', true);
+        return;
+      }
+
+      el.statusText.textContent = 'Checking X post metadata via public oEmbed...';
+      try {
+        // Attempt public Twitter publish oEmbed via a CORS-friendly endpoint
+        const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(url)}`;
+        const res = await fetch(oembedUrl);
+        if (!res.ok) throw new Error('Blocked by CORS or post unavailable');
+        const data = await res.json();
+        el.statusText.textContent = `Found post by ${data.author_name || 'author'}. Right-click image → Copy Image → press Ctrl+V below.`;
+        showToast('Post found! Paste the image with Ctrl+V to extract.');
+      } catch (err) {
+        // Graceful fallback explaining the static-host CORS limitation
+        el.statusText.textContent = 'X blocks direct browser image scraping on static hosts. Open the post, Copy Image (or screenshot), and press Ctrl+V here.';
+        showToast('CORS blocked direct fetch — paste the image with Ctrl+V!', true);
+        el.dropZone.focus();
+      }
+    }
+
+    // =========================================================================
+    // Clipboard Copy (Safe for iFrames)
+    // =========================================================================
+    function copyTextToClipboard(text) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('FEN copied to clipboard!');
+      } catch {
+        showToast('Could not copy automatically.', true);
+      }
+      document.body.removeChild(textarea);
+    }
+
+    // =========================================================================
+    // API Key Management
+    // =========================================================================
+    function refreshApiKeyIndicator() {
+      const saved = localStorage.getItem(STORAGE_KEY_GEMINI);
+      if (saved) {
+        el.geminiKeyInput.value = saved;
+        el.apiKeyIndicator.className = 'h-1.5 w-1.5 rounded-full bg-emerald-400';
+      } else {
+        el.geminiKeyInput.value = '';
+        el.apiKeyIndicator.className = 'h-1.5 w-1.5 rounded-full bg-zinc-600';
+      }
+    }
+
+    // =========================================================================
+    // Event Listeners
+    // =========================================================================
+    el.btnFetchUrl.addEventListener('click', fetchFromXUrl);
+    el.xUrlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') fetchFromXUrl();
+    });
+
+    // Drop zone interactions
+    el.dropZone.addEventListener('click', () => el.fileInput.click());
+    el.fileInput.addEventListener('change', (e) => {
+      if (e.target.files?.[0]) handleImageFile(e.target.files[0]);
+    });
+    el.dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      el.dropZone.classList.add('border-emerald-500', 'bg-zinc-900');
+    });
+    el.dropZone.addEventListener('dragleave', () => {
+      el.dropZone.classList.remove('border-emerald-500', 'bg-zinc-900');
+    });
+    el.dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      el.dropZone.classList.remove('border-emerald-500', 'bg-zinc-900');
+      if (e.dataTransfer.files?.[0]) handleImageFile(e.dataTransfer.files[0]);
+    });
+
+    // Global Paste (Ctrl+V / Cmd+V)
+    window.addEventListener('paste', (e) => {
+      const items = e.clipboardData?.items || [];
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          e.preventDefault();
+          handleImageFile(item.getAsFile());
+          return;
+        }
+      }
+    });
+
+    el.btnReanalyze.addEventListener('click', extractFenWithGemini);
+
+    // API Key buttons
+    el.btnSaveKey.addEventListener('click', () => {
+      const key = el.geminiKeyInput.value.trim();
+      if (!key) {
+        showToast('Enter a valid Gemini API key.', true);
+        return;
+      }
+      localStorage.setItem(STORAGE_KEY_GEMINI, key);
+      refreshApiKeyIndicator();
+      showToast('Gemini API key saved locally in browser.');
+    });
+    el.btnClearKey.addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_KEY_GEMINI);
+      refreshApiKeyIndicator();
+      showToast('API key cleared.');
+    });
+
+    // Board controls
+    el.btnTurnToggle.addEventListener('click', () => {
+      state.turn = state.turn === 'w' ? 'b' : 'w';
+      syncUI(true);
+    });
+    el.btnFlipBoard.addEventListener('click', () => {
+      state.flipped = !state.flipped;
+      renderBoard();
+    });
+    el.btnClearBoard.addEventListener('click', () => {
+      state.board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      syncUI(true);
+      showToast('Board cleared.');
+    });
+    el.fenInput.addEventListener('change', () => applyFen(el.fenInput.value, true));
+    el.btnCopyFen.addEventListener('click', () => copyTextToClipboard(el.fenInput.value));
+    el.btnReloadEmbed.addEventListener('click', () => {
+      updateLichessEmbed(buildFen());
+      showToast('Lichess embed refreshed.');
+    });
+
+    // Sample tactical position
+    el.btnSample.addEventListener('click', () => {
+      applyFen(SAMPLE_FEN, true);
+      el.statusText.textContent = 'Sample tactical position loaded — try editing pieces or opening in Lichess!';
+      showToast('Loaded sample tactical position.');
+    });
+
+    // Free Hosting Modal
+    const openModal = () => {
+      el.hostingModal.classList.remove('hidden');
+      el.hostingModal.classList.add('flex');
+    };
+    const closeModal = () => {
+      el.hostingModal.classList.add('hidden');
+      el.hostingModal.classList.remove('flex');
+    };
+    el.btnHostingModal.addEventListener('click', openModal);
+    el.btnCloseModal.addEventListener('click', closeModal);
+    el.btnCloseModalBottom.addEventListener('click', closeModal);
+    el.hostingModal.addEventListener('click', (e) => {
+      if (e.target === el.hostingModal) closeModal();
+    });
+
+    // Initialize
+    refreshApiKeyIndicator();
+    renderPalette();
+    syncUI(true);
+  </script>
+</body>
+</html>
