@@ -184,13 +184,14 @@
           <!-- Model Selector -->
           <div class="space-y-1.5">
             <label for="modelSelect" class="block text-[11px] text-zinc-400">Vision Model</label>
-            <select
-              id="modelSelect"
-              class="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
-            >
-              <option value="google/gemma-4-31b-it:free">google/gemma-4-31b-it:free (default)</option>
-              <option value="nvidia/nemotron-3.5-super-vl:free">nvidia/nemotron-3.5-super-vl:free</option>
-              <option value="openrouter/free">openrouter/free (auto-fallback router)</option>
+            <select id="modelSelect">
+              <option value="google/gemma-4-26b-a4b-it:free">Gemma 4 26B A4B (Fastest free vision)</option>
+              <option value="nvidia/nemotron-3.5-super-vl:free">Nemotron 3.5 Super VL (Top free vision)</option>
+              <option value="google/gemma-4-31b-it:free">Gemma 4 31B (Higher quality, slower)</option>
+              <option value="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free">Nemotron 3 Nano Omni (Reasoning + vision)</option>
+              <option value="particle-ai/particle-1:free">Particle-1 (Vision, 1M context)</option>
+              <option value="stealth/tinsel-alpha">Tinsel Alpha (Free stealth preview, vision)</option>
+              <option value="openrouter/free">openrouter/free (Auto-router fallback)</option>
             </select>
           </div>
         </div>
